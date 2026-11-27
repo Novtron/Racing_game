@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Durable player progression including currencies, trophies, rank, customization, equipped tuning part, and chest progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID matching the document ID." },
+        "driverName": { "type": "string", "description": "Display name of the driver (1-30 chars)." },
+        "coins": { "type": "integer", "description": "Total gold coins owned by the player." },
+        "gems": { "type": "integer", "description": "Total gems owned by the player." },
+        "trophies": { "type": "integer", "description": "Competitive cup trophies determining driver rank." },
+        "cupsWon": { "type": "integer", "description": "Total number of 1st-place cup victories." },
+        "totalDistanceMeters": { "type": "integer", "description": "Cumulative distance driven across all runs in meters." },
+        "selectedVehicleId": {
+          "type": "string",
+          "enum": ["hill_climber", "motocross", "dune_buggy", "sports_car", "monster_truck"],
+          "description": "Currently selected vehicle identifier."
+        },
+        "driverColorIndex": { "type": "integer", "description": "Index of the selected driver outfit color (0-7)." },
+        "driverHelmetIndex": { "type": "integer", "description": "Index of the selected driver helmet style (0-5)." },
+        "equippedPart": {
+          "type": "string",
+          "enum": ["none", "wings", "magnet", "turbo", "winter_tires", "rollcage"],
+          "description": "Currently equipped tuning part."
+        },
+        "unlockedParts": { "type": "array", "description": "Bounded list of unlocked tuning part IDs." },
+        "chestWinsCounter": { "type": "integer", "description": "Progress counter toward unlocking the next reward chest (0-10)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId", "driverName", "coins", "gems", "trophies", "cupsWon",
+        "totalDistanceMeters", "selectedVehicleId", "driverColorIndex",
+        "driverHelmetIndex", "equippedPart", "unlockedParts",
+        "chestWinsCounter", "createdAt", "updatedAt"
+      ]
+    },
+    "VehicleProgress": {
+      "title": "VehicleProgress",
+      "description": "Unlock state, upgrade levels (1-20), and paint customization for a specific vehicle.",
+      "type": "object",
+      "properties": {
+        "vehicleId": {
+          "type": "string",
+          "enum": ["hill_climber", "motocross", "dune_buggy", "sports_car", "monster_truck"],
+          "description": "Vehicle identifier matching the document ID."
+        },
+        "unlocked": { "type": "boolean", "description": "Whether the player owns this vehicle." },
+        "engineLevel": { "type": "integer", "description": "Engine upgrade level (1-20)." },
+        "gripLevel": { "type": "integer", "description": "Tire grip/traction upgrade level (1-20)." },
+        "suspensionLevel": { "type": "integer", "description": "Suspension spring/damper upgrade level (1-20)." },
+        "drivetrainLevel": { "type": "integer", "description": "AWD/drivetrain/boost upgrade level (1-20)." },
+        "paintIndex": { "type": "integer", "description": "Selected chassis paint color index (0-7)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "vehicleId", "unlocked", "engineLevel", "gripLevel",
+        "suspensionLevel", "drivetrainLevel", "paintIndex",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StageRecord": {
+      "title": "StageRecord",
+      "description": "Best adventure distance and cup finish rank achieved on a biome stage.",
+      "type": "object",
+      "properties": {
+        "stageId": {
+          "type": "string",
+          "enum": ["countryside", "winter", "desert", "forest", "moon"],
+          "description": "Stage identifier matching the document ID."
+        },
+        "bestDistanceMeters": { "type": "integer", "description": "Longest distance driven on this stage in meters." },
+        "bestCupRank": { "type": "integer", "description": "Best cup placement (0 = unplayed, 1 = 1st place .. 4 = 4th place)." },
+        "coinsEarnedBest": { "type": "integer", "description": "Highest single-run coin haul on this stage." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "stageId", "bestDistanceMeters", "bestCupRank", "coinsEarnedBest",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "RaceHistoryEntry": {
+      "title": "RaceHistoryEntry",
+      "description": "Immutable summary log of a completed adventure or cup race.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["adventure", "cup"], "description": "Game mode played." },
+        "stageId": { "type": "string", "enum": ["countryside", "winter", "desert", "forest", "moon"] },
+        "vehicleId": { "type": "string", "enum": ["hill_climber", "motocross", "dune_buggy", "sports_car", "monster_truck"] },
+        "distanceMeters": { "type": "integer", "description": "Distance reached in meters." },
+        "coinsCollected": { "type": "integer", "description": "Total coins earned including stunt bonuses." },
+        "flipsCount": { "type": "integer", "description": "Number of flips landed during the run." },
+        "cupPosition": { "type": "integer", "description": "Finishing position in cup mode (0 for adventure, 1-4 for cup)." },
+        "trophiesDelta": { "type": "integer", "description": "Trophies gained or lost in the race." },
+        "finishReason": { "type": "string", "enum": ["finished", "driver_down", "out_of_fuel", "quit"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "mode", "stageId", "vehicleId", "distanceMeters", "coinsCollected",
+        "flipsCount", "cupPosition", "trophiesDelta", "finishReason", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Player profile and progression document scoped to authenticated UID."
+    },
+    "/users/{userId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/VehicleProgress" },
+      "description": "Per-vehicle unlock status, upgrade levels, and paint customization."
+    },
+    "/users/{userId}/stageRecords/{stageId}": {
+      "schema": { "$ref": "#/entities/StageRecord" },
+      "description": "Personal best distance and cup rank per stage biome."
+    },
+    "/users/{userId}/raceHistory/{raceId}": {
+      "schema": { "$ref": "#/entities/RaceHistoryEntry" },
+      "description": "Immutable recent race history entries for the player."
+    }
+  }
+}

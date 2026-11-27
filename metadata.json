@@ -1,0 +1,6 @@
+{
+  "name": "Hill Climb 2",
+  "description": "2D physics-based hill climbing racing game with suspension dynamics, vehicle upgrades, tuning parts, adventure stages, and competitive cup races.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

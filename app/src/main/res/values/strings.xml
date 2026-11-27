@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Hill Climb 2</string>
+    <string name="sign_in_title">HILL CLIMB 2</string>
+    <string name="sign_in_subtitle">Master 2D physics hills, upgrade custom rides, and conquer multiplayer cups.</string>
+    <string name="sign_in_google_button">Sign in with Google</string>
+    <string name="tab_cups">Cups</string>
+    <string name="tab_adventure">Adventure</string>
+    <string name="tab_garage">Garage</string>
+    <string name="tab_records">Records</string>
+    <string name="action_race">RACE!</string>
+    <string name="action_drive">DRIVE!</string>
+    <string name="action_upgrade">UPGRADE</string>
+    <string name="action_unlock">UNLOCK</string>
+    <string name="action_equip">EQUIP</string>
+    <string name="action_equipped">EQUIPPED</string>
+    <string name="action_open_chest">OPEN CHEST</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">RESUME</string>
+    <string name="action_restart">RACE AGAIN</string>
+    <string name="action_garage">GARAGE</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="pedal_gas">GAS</string>
+    <string name="pedal_brake">BRAKE</string>
+    <string name="low_fuel_warning">LOW FUEL!</string>
+    <string name="sound_toggle_desc">Toggle sound effects</string>
+    <string name="pause_button_desc">Pause race</string>
+    <string name="restart_button_desc">Restart race</string>
+    <string name="tilt_back_desc">Tilt vehicle backward</string>
+    <string name="tilt_forward_desc">Tilt vehicle forward</string>
+    <string name="driver_avatar_desc">Driver profile badge</string>
+</resources>

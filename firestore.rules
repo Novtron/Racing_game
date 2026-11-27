@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidVehicleId(v) {
+      return v is string && v.size() >= 1 && v.size() <= 30 &&
+             v in ['hill_climber', 'motocross', 'dune_buggy', 'sports_car', 'monster_truck'];
+    }
+
+    function isValidStageId(s) {
+      return s is string && s.size() >= 1 && s.size() <= 30 &&
+             s in ['countryside', 'winter', 'desert', 'forest', 'moon'];
+    }
+
+    function isValidTuningPart(p) {
+      return p is string && p.size() >= 1 && p.size() <= 30 &&
+             p in ['none', 'wings', 'magnet', 'turbo', 'winter_tires', 'rollcage'];
+    }
+
+    function isValidPlayerProfile(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'driverName', 'coins', 'gems', 'trophies', 'cupsWon',
+               'totalDistanceMeters', 'selectedVehicleId', 'driverColorIndex',
+               'driverHelmetIndex', 'equippedPart', 'unlockedParts',
+               'chestWinsCounter', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'driverName', 'coins', 'gems', 'trophies', 'cupsWon',
+               'totalDistanceMeters', 'selectedVehicleId', 'driverColorIndex',
+               'driverHelmetIndex', 'equippedPart', 'unlockedParts',
+               'chestWinsCounter', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId &&
+             data.driverName is string && data.driverName.size() >= 1 && data.driverName.size() <= 30 &&
+             data.coins is int && data.coins >= 0 && data.coins <= 999999999 &&
+             data.gems is int && data.gems >= 0 && data.gems <= 999999 &&
+             data.trophies is int && data.trophies >= 0 && data.trophies <= 999999 &&
+             data.cupsWon is int && data.cupsWon >= 0 && data.cupsWon <= 999999 &&
+             data.totalDistanceMeters is int && data.totalDistanceMeters >= 0 && data.totalDistanceMeters <= 999999999 &&
+             isValidVehicleId(data.selectedVehicleId) &&
+             data.driverColorIndex is int && data.driverColorIndex >= 0 && data.driverColorIndex <= 7 &&
+             data.driverHelmetIndex is int && data.driverHelmetIndex >= 0 && data.driverHelmetIndex <= 5 &&
+             isValidTuningPart(data.equippedPart) &&
+             data.unlockedParts is list && data.unlockedParts.size() <= 10 &&
+             (data.unlockedParts.size() == 0 || (data.unlockedParts[0] is string && data.unlockedParts[0].size() <= 30)) &&
+             data.chestWinsCounter is int && data.chestWinsCounter >= 0 && data.chestWinsCounter <= 10 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVehicleProgress(data, vehicleId) {
+      return data.keys().hasAll([
+               'vehicleId', 'unlocked', 'engineLevel', 'gripLevel',
+               'suspensionLevel', 'drivetrainLevel', 'paintIndex',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'vehicleId', 'unlocked', 'engineLevel', 'gripLevel',
+               'suspensionLevel', 'drivetrainLevel', 'paintIndex',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidVehicleId(data.vehicleId) &&
+             data.vehicleId == vehicleId &&
+             data.unlocked is bool &&
+             data.engineLevel is int && data.engineLevel >= 1 && data.engineLevel <= 20 &&
+             data.gripLevel is int && data.gripLevel >= 1 && data.gripLevel <= 20 &&
+             data.suspensionLevel is int && data.suspensionLevel >= 1 && data.suspensionLevel <= 20 &&
+             data.drivetrainLevel is int && data.drivetrainLevel >= 1 && data.drivetrainLevel <= 20 &&
+             data.paintIndex is int && data.paintIndex >= 0 && data.paintIndex <= 7 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStageRecord(data, stageId) {
+      return data.keys().hasAll([
+               'stageId', 'bestDistanceMeters', 'bestCupRank', 'coinsEarnedBest',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'stageId', 'bestDistanceMeters', 'bestCupRank', 'coinsEarnedBest',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidStageId(data.stageId) &&
+             data.stageId == stageId &&
+             data.bestDistanceMeters is int && data.bestDistanceMeters >= 0 && data.bestDistanceMeters <= 999999 &&
+             data.bestCupRank is int && data.bestCupRank >= 0 && data.bestCupRank <= 4 &&
+             data.coinsEarnedBest is int && data.coinsEarnedBest >= 0 && data.coinsEarnedBest <= 999999 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRaceHistory(data) {
+      return data.keys().hasAll([
+               'mode', 'stageId', 'vehicleId', 'distanceMeters', 'coinsCollected',
+               'flipsCount', 'cupPosition', 'trophiesDelta', 'finishReason', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'mode', 'stageId', 'vehicleId', 'distanceMeters', 'coinsCollected',
+               'flipsCount', 'cupPosition', 'trophiesDelta', 'finishReason', 'createdAt'
+             ]) &&
+             data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 20 &&
+             data.mode in ['adventure', 'cup'] &&
+             isValidStageId(data.stageId) &&
+             isValidVehicleId(data.vehicleId) &&
+             data.distanceMeters is int && data.distanceMeters >= 0 && data.distanceMeters <= 999999 &&
+             data.coinsCollected is int && data.coinsCollected >= 0 && data.coinsCollected <= 999999 &&
+             data.flipsCount is int && data.flipsCount >= 0 && data.flipsCount <= 999 &&
+             data.cupPosition is int && data.cupPosition >= 0 && data.cupPosition <= 4 &&
+             data.trophiesDelta is int && data.trophiesDelta >= -100 && data.trophiesDelta <= 500 &&
+             data.finishReason is string && data.finishReason.size() >= 1 && data.finishReason.size() <= 20 &&
+             data.finishReason in ['finished', 'driver_down', 'out_of_fuel', 'quit'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPlayerProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPlayerProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'driverName', 'coins', 'gems', 'trophies', 'cupsWon',
+                         'totalDistanceMeters', 'selectedVehicleId', 'driverColorIndex',
+                         'driverHelmetIndex', 'equippedPart', 'unlockedParts',
+                         'chestWinsCounter', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /vehicles/{vehicleId} {
+        allow get: if isOwner(userId) && isValidId(vehicleId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(vehicleId) &&
+                         isValidVehicleProgress(incoming(), vehicleId);
+        allow update: if isOwner(userId) &&
+                         isValidId(vehicleId) &&
+                         isValidVehicleProgress(incoming(), vehicleId) &&
+                         incoming().vehicleId == existing().vehicleId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'unlocked', 'engineLevel', 'gripLevel',
+                           'suspensionLevel', 'drivetrainLevel', 'paintIndex', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(vehicleId);
+      }
+
+      match /stageRecords/{stageId} {
+        allow get: if isOwner(userId) && isValidId(stageId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(stageId) &&
+                         isValidStageRecord(incoming(), stageId);
+        allow update: if isOwner(userId) &&
+                         isValidId(stageId) &&
+                         isValidStageRecord(incoming(), stageId) &&
+                         incoming().stageId == existing().stageId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'bestDistanceMeters', 'bestCupRank', 'coinsEarnedBest', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(stageId);
+      }
+
+      match /raceHistory/{raceId} {
+        allow get: if isOwner(userId) && isValidId(raceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(raceId) &&
+                         isValidRaceHistory(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(raceId);
+      }
+    }
+  }
+}
