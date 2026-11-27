@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.util.Base64
 
 plugins {
   alias(libs.plugins.android.application)
@@ -78,7 +80,77 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE }
+
+val rootDebugKeystoreFile = rootProject.layout.projectDirectory.file("debug.keystore").asFile
+val rootDebugKeystoreBase64File = rootProject.layout.projectDirectory.file("debug.keystore.base64").asFile
+val javaHomeDir = System.getProperty("java.home")
+
+val ensureDebugKeystore by tasks.registering {
+  val keystoreOut = rootDebugKeystoreFile
+  val base64In = rootDebugKeystoreBase64File
+  val keytoolExecutable = File(javaHomeDir, "bin/keytool").absolutePath
+  onlyIf { !keystoreOut.exists() }
+  doLast {
+    if (!keystoreOut.exists()) {
+      if (base64In.exists()) {
+        val cleaned = base64In.readText().replace("\\s+".toRegex(), "")
+        keystoreOut.writeBytes(Base64.getDecoder().decode(cleaned))
+      } else {
+        val process = ProcessBuilder(
+          keytoolExecutable,
+          "-genkeypair",
+          "-v",
+          "-keystore", keystoreOut.absolutePath,
+          "-storepass", "android",
+          "-alias", "androiddebugkey",
+          "-keypass", "android",
+          "-keyalg", "RSA",
+          "-keysize", "2048",
+          "-validity", "10000",
+          "-dname", "CN=Android Debug,O=Android,C=US"
+        ).inheritIO().start()
+        val exitCode = process.waitFor()
+        if (exitCode != 0) {
+          throw org.gradle.api.GradleException("Failed to generate debug.keystore (exit code $exitCode)")
+        }
+      }
+    }
+  }
+}
+
+val appGoogleServicesFile = layout.projectDirectory.file("google-services.json").asFile
+val googleServicesJsonEnv = providers.environmentVariable("GOOGLE_SERVICES_JSON")
+val googleServicesJsonBase64Env = providers.environmentVariable("GOOGLE_SERVICES_JSON_BASE64")
+
+val ensureGoogleServicesJson by tasks.registering {
+  val targetFile = appGoogleServicesFile
+  val rawJsonProvider = googleServicesJsonEnv
+  val base64JsonProvider = googleServicesJsonBase64Env
+  onlyIf { !targetFile.exists() }
+  doLast {
+    if (!targetFile.exists()) {
+      val rawJson = rawJsonProvider.orNull
+      val base64Json = base64JsonProvider.orNull
+      when {
+        !rawJson.isNullOrBlank() -> targetFile.writeText(rawJson)
+        !base64Json.isNullOrBlank() -> {
+          val cleaned = base64Json.replace("\\s+".toRegex(), "")
+          targetFile.writeBytes(Base64.getDecoder().decode(cleaned))
+        }
+      }
+    }
+  }
+}
+
+tasks.configureEach {
+  if (name == "validateSigningDebug") {
+    dependsOn(ensureDebugKeystore)
+  }
+  if (name.endsWith("GoogleServices")) {
+    dependsOn(ensureGoogleServicesJson)
+  }
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
