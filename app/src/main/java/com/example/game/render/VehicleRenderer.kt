@@ -225,6 +225,170 @@ fun DrawScope.drawWheel(
 }
 
 /**
+ * Purely visual per-vehicle suspension anchor & proportion configuration.
+ * Coordinates are in chassis-local meters (+X forward, +Y UP in world space)
+ * so shocks sit cleanly inside wheel arches without poking out of fenders or hiding behind tires.
+ */
+data class VehicleSuspensionVisualSpec(
+    val rearInwardOffsetX: Float,   // shifts rear upper shock tower slightly forward/inboard
+    val frontInwardOffsetX: Float,  // shifts front upper shock tower slightly rearward/inboard
+    val rearMountLocalY: Float,     // world +Y relative to chassis center
+    val frontMountLocalY: Float,    // world +Y relative to chassis center
+    val minShockWidthMeters: Float,
+    val maxShockWidthMeters: Float,
+    val lengthOverscan: Float,
+    val showWishbone: Boolean,
+    val wishboneHeightMeters: Float,
+    val wishboneInnerReachMeters: Float
+)
+
+fun suspensionVisualSpecFor(style: VehicleBodyStyle): VehicleSuspensionVisualSpec = when (style) {
+    VehicleBodyStyle.JEEP -> VehicleSuspensionVisualSpec(
+        rearInwardOffsetX = 0.08f,
+        frontInwardOffsetX = 0.08f,
+        rearMountLocalY = 0.06f,
+        frontMountLocalY = 0.05f,
+        minShockWidthMeters = 0.20f,
+        maxShockWidthMeters = 0.28f,
+        lengthOverscan = 1.04f,
+        showWishbone = true,
+        wishboneHeightMeters = 0.28f,
+        wishboneInnerReachMeters = 0.44f
+    )
+    VehicleBodyStyle.MOTOCROSS -> VehicleSuspensionVisualSpec(
+        // Slim, proportionate motorcycle rear monoshock & front fork tube tucked under fenders
+        rearInwardOffsetX = 0.22f,
+        frontInwardOffsetX = 0.22f,
+        rearMountLocalY = 0.12f,
+        frontMountLocalY = 0.20f,
+        minShockWidthMeters = 0.11f,
+        maxShockWidthMeters = 0.16f,
+        lengthOverscan = 1.00f,
+        showWishbone = false,
+        wishboneHeightMeters = 0f,
+        wishboneInnerReachMeters = 0f
+    )
+    VehicleBodyStyle.DUNE_BUGGY -> VehicleSuspensionVisualSpec(
+        rearInwardOffsetX = 0.22f,
+        frontInwardOffsetX = 0.22f,
+        rearMountLocalY = 0.14f,
+        frontMountLocalY = 0.12f,
+        minShockWidthMeters = 0.24f,
+        maxShockWidthMeters = 0.36f,
+        lengthOverscan = 1.04f,
+        showWishbone = true,
+        wishboneHeightMeters = 0.30f,
+        wishboneInnerReachMeters = 0.48f
+    )
+    VehicleBodyStyle.SPORTS_CAR -> VehicleSuspensionVisualSpec(
+        // Visible low-profile racing coilover inside wheel wells without protruding above hood/fender
+        rearInwardOffsetX = 0.06f,
+        frontInwardOffsetX = 0.06f,
+        rearMountLocalY = 0.12f,
+        frontMountLocalY = 0.12f,
+        minShockWidthMeters = 0.17f,
+        maxShockWidthMeters = 0.24f,
+        lengthOverscan = 1.02f,
+        showWishbone = true,
+        wishboneHeightMeters = 0.20f,
+        wishboneInnerReachMeters = 0.36f
+    )
+    VehicleBodyStyle.MONSTER_TRUCK -> VehicleSuspensionVisualSpec(
+        // Tall heavy-duty lifted off-road shocks & heavy control arms visible in lifted wheel wells
+        rearInwardOffsetX = 0.14f,
+        frontInwardOffsetX = 0.14f,
+        rearMountLocalY = 0.14f,
+        frontMountLocalY = 0.14f,
+        minShockWidthMeters = 0.24f,
+        maxShockWidthMeters = 0.36f,
+        lengthOverscan = 1.05f,
+        showWishbone = true,
+        wishboneHeightMeters = 0.34f,
+        wishboneInnerReachMeters = 0.52f
+    )
+}
+
+/**
+ * Shared visual suspension renderer used in both live races ([WorldRenderer]) and garage previews
+ * ([VehiclePreviewStage]) so all 5 vehicles display consistent, well-proportioned shocks.
+ */
+fun DrawScope.drawVehicleSuspension(
+    chassisCenterPx: Offset,
+    thetaRad: Float,
+    bodyStyle: VehicleBodyStyle,
+    wheelbaseMeters: Float,
+    comOffsetXMeters: Float,
+    rearWheelPx: Offset,
+    frontWheelPx: Offset,
+    rearCompressionRatio: Float,
+    frontCompressionRatio: Float,
+    suspensionLevel: Int,
+    ppm: Float,
+    atlas: GameSpriteAtlas?,
+    alpha: Float = 1f,
+    isGhostHologram: Boolean = false
+) {
+    val vis = suspensionVisualSpecFor(bodyStyle)
+    val cosT = cos(thetaRad)
+    val sinT = sin(thetaRad)
+    val halfWB = wheelbaseMeters * 0.5f
+
+    // Chassis-local (+X forward, +Y UP) -> Screen (+X right, +Y DOWN)
+    fun localToScreen(localX: Float, localY: Float): Offset {
+        val worldDx = localX * cosT - localY * sinT
+        val worldDy = localX * sinT + localY * cosT
+        return Offset(
+            x = chassisCenterPx.x + worldDx * ppm,
+            y = chassisCenterPx.y - worldDy * ppm
+        )
+    }
+
+    val rearMountPx = localToScreen(
+        localX = -halfWB - comOffsetXMeters + vis.rearInwardOffsetX,
+        localY = vis.rearMountLocalY
+    )
+    val frontMountPx = localToScreen(
+        localX = +halfWB - comOffsetXMeters - vis.frontInwardOffsetX,
+        localY = vis.frontMountLocalY
+    )
+
+    val wishboneSprite = if (vis.showWishbone && !isGhostHologram) atlas?.wishboneArm else null
+    val rearShock = atlas?.vehicleShock(bodyStyle, rearCompressionRatio, suspensionLevel)
+    val frontShock = atlas?.vehicleShock(bodyStyle, frontCompressionRatio, suspensionLevel)
+
+    drawSuspensionStrut(
+        mountPx = rearMountPx,
+        wheelPx = rearWheelPx,
+        ppm = ppm,
+        isGhostHologram = isGhostHologram,
+        shockSprite = rearShock,
+        wishboneSprite = wishboneSprite,
+        isFront = false,
+        alpha = alpha,
+        minWidthMeters = vis.minShockWidthMeters,
+        maxWidthMeters = vis.maxShockWidthMeters,
+        lengthOverscan = vis.lengthOverscan,
+        wishboneHeightMeters = vis.wishboneHeightMeters,
+        wishboneInnerReachMeters = vis.wishboneInnerReachMeters
+    )
+    drawSuspensionStrut(
+        mountPx = frontMountPx,
+        wheelPx = frontWheelPx,
+        ppm = ppm,
+        isGhostHologram = isGhostHologram,
+        shockSprite = frontShock,
+        wishboneSprite = wishboneSprite,
+        isFront = true,
+        alpha = alpha,
+        minWidthMeters = vis.minShockWidthMeters,
+        maxWidthMeters = vis.maxShockWidthMeters,
+        lengthOverscan = vis.lengthOverscan,
+        wishboneHeightMeters = vis.wishboneHeightMeters,
+        wishboneInnerReachMeters = vis.wishboneInnerReachMeters
+    )
+}
+
+/**
  * Draws a real telescoping coilover / fork suspension strut stretched cleanly between chassis mount and wheel hub.
  */
 fun DrawScope.drawSuspensionStrut(
@@ -235,7 +399,12 @@ fun DrawScope.drawSuspensionStrut(
     shockSprite: ImageBitmap? = null,
     wishboneSprite: ImageBitmap? = null,
     isFront: Boolean = false,
-    alpha: Float = 1f
+    alpha: Float = 1f,
+    minWidthMeters: Float = 0.18f,
+    maxWidthMeters: Float = 0.34f,
+    lengthOverscan: Float = 1.04f,
+    wishboneHeightMeters: Float = 0.28f,
+    wishboneInnerReachMeters: Float = 0.42f
 ) {
     val dx = wheelPx.x - mountPx.x
     val dy = wheelPx.y - mountPx.y
@@ -244,8 +413,11 @@ fun DrawScope.drawSuspensionStrut(
     val mid = Offset((mountPx.x + wheelPx.x) * 0.5f, (mountPx.y + wheelPx.y) * 0.5f)
 
     // Optional lower wishbone / A-arm linkage connecting inner subframe to wheel hub
-    if (!isGhostHologram && wishboneSprite != null) {
-        val innerAnchor = Offset(mountPx.x + (if (isFront) -ppm * 0.42f else ppm * 0.42f), mountPx.y + ppm * 0.12f)
+    if (!isGhostHologram && wishboneSprite != null && wishboneHeightMeters > 0f) {
+        val innerAnchor = Offset(
+            x = mountPx.x + (if (isFront) -ppm * wishboneInnerReachMeters else ppm * wishboneInnerReachMeters),
+            y = wheelPx.y - ppm * 0.12f
+        )
         val armDx = wheelPx.x - innerAnchor.x
         val armDy = wheelPx.y - innerAnchor.y
         val armLen = hypot(armDx, armDy).coerceAtLeast(8f)
@@ -259,17 +431,19 @@ fun DrawScope.drawSuspensionStrut(
             drawBitmapCentered(
                 bmp = wishboneSprite,
                 center = Offset.Zero,
-                widthPx = armLen * 1.05f,
-                heightPx = (ppm * 0.34f).coerceAtLeast(10f),
-                alpha = 0.92f * alpha
+                widthPx = armLen * 1.02f,
+                heightPx = (ppm * wishboneHeightMeters).coerceAtLeast(8f),
+                alpha = 0.90f * alpha
             )
         }
     }
 
     if (shockSprite != null && !isGhostHologram) {
         val aspect = shockSprite.width.toFloat() / shockSprite.height.toFloat().coerceAtLeast(1f)
-        val drawH = (len * 1.14f).coerceAtLeast(ppm * 0.38f)
-        val drawW = (drawH * aspect).coerceIn(ppm * 0.24f, ppm * 0.68f)
+        val drawH = (len * lengthOverscan).coerceAtLeast(ppm * 0.30f)
+        val minW = (ppm * minWidthMeters).coerceAtLeast(5f)
+        val maxW = (ppm * maxWidthMeters).coerceAtLeast(minW)
+        val drawW = (drawH * aspect).coerceIn(minW, maxW)
         withTransform({
             translate(mid.x, mid.y)
             rotate(angleDeg, Offset.Zero)
@@ -290,13 +464,13 @@ fun DrawScope.drawSuspensionStrut(
         color = if (isGhostHologram) HoloBright.copy(alpha = 0.55f) else Color(0xFF94A3B8),
         start = mountPx,
         end = wheelPx,
-        strokeWidth = (ppm * 0.09f).coerceAtLeast(2.2f),
+        strokeWidth = (ppm * 0.08f).coerceAtLeast(2.0f),
         cap = StrokeCap.Round
     )
     val nx = -dy / len
     val ny = dx / len
     val coils = 4
-    val coilWidth = (ppm * 0.13f).coerceAtLeast(2.6f)
+    val coilWidth = (ppm * minWidthMeters * 0.55f).coerceAtLeast(2.4f)
     val path = Path().apply {
         moveTo(mountPx.x, mountPx.y)
         for (i in 1 until coils * 2) {
@@ -309,7 +483,7 @@ fun DrawScope.drawSuspensionStrut(
     drawPath(
         path = path,
         color = if (isGhostHologram) HoloCyan.copy(alpha = 0.7f) else TrophyGold,
-        style = Stroke(width = (ppm * 0.065f).coerceAtLeast(1.8f), join = StrokeJoin.Round)
+        style = Stroke(width = (ppm * 0.055f).coerceAtLeast(1.6f), join = StrokeJoin.Round)
     )
 }
 

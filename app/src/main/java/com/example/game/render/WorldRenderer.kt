@@ -292,22 +292,8 @@ fun DrawScope.drawHillClimbWorld(
     val v = engine.vehicle
     val spec = engine.vehicleSpec
     val vehProg = engine.vehicleProgress
-    val cosT = cos(v.theta)
-    val sinT = sin(v.theta)
-    val halfWB = spec.wheelbase * 0.5f
     val comOffX = engine.physicsSolver.comOffsetX
-    val mountY = engine.physicsSolver.mountOffsetY
 
-    val rearMountXLocal = -halfWB - comOffX
-    val frontMountXLocal = +halfWB - comOffX
-    val rearMountPx = worldToScreen(
-        v.x + rearMountXLocal * cosT - mountY * sinT,
-        v.y + rearMountXLocal * sinT + mountY * cosT
-    )
-    val frontMountPx = worldToScreen(
-        v.x + frontMountXLocal * cosT - mountY * sinT,
-        v.y + frontMountXLocal * sinT + mountY * cosT
-    )
     val rearWheelPx = worldToScreen(v.rearWheel.worldX, v.rearWheel.worldY)
     val frontWheelPx = worldToScreen(v.frontWheel.worldX, v.frontWheel.worldY)
     val chassisPx = worldToScreen(v.x, v.y)
@@ -318,26 +304,19 @@ fun DrawScope.drawHillClimbWorld(
     val suspLvl = vehProg.suspensionLevel.toInt()
     val gripLvl = vehProg.gripLevel.toInt()
 
-    val showWishbone = spec.bodyStyle == VehicleBodyStyle.DUNE_BUGGY ||
-        spec.bodyStyle == VehicleBodyStyle.JEEP ||
-        spec.bodyStyle == VehicleBodyStyle.MONSTER_TRUCK
-    val wishboneSprite = if (showWishbone) atlas?.wishboneArm else null
-
-    drawSuspensionStrut(
-        mountPx = rearMountPx,
-        wheelPx = rearWheelPx,
+    drawVehicleSuspension(
+        chassisCenterPx = chassisPx,
+        thetaRad = v.theta,
+        bodyStyle = spec.bodyStyle,
+        wheelbaseMeters = spec.wheelbase,
+        comOffsetXMeters = comOffX,
+        rearWheelPx = rearWheelPx,
+        frontWheelPx = frontWheelPx,
+        rearCompressionRatio = rearCompRatio,
+        frontCompressionRatio = frontCompRatio,
+        suspensionLevel = suspLvl,
         ppm = ppm,
-        shockSprite = atlas?.vehicleShock(spec.bodyStyle, rearCompRatio, suspLvl),
-        wishboneSprite = wishboneSprite,
-        isFront = false
-    )
-    drawSuspensionStrut(
-        mountPx = frontMountPx,
-        wheelPx = frontWheelPx,
-        ppm = ppm,
-        shockSprite = atlas?.vehicleShock(spec.bodyStyle, frontCompRatio, suspLvl),
-        wishboneSprite = wishboneSprite,
-        isFront = true
+        atlas = atlas
     )
 
     val isAirborne = !v.rearWheel.grounded && !v.frontWheel.grounded

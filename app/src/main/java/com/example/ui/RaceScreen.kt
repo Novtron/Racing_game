@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -92,8 +93,9 @@ fun RaceScreen(
     // Load lazy-cached sprite atlas covering all 28 sliced asset sheets
     val spriteAtlas = rememberGameSpriteAtlas()
 
-    val soundEngine = remember { SoundEngine() }
-    DisposableEffect(Unit) {
+    val context = LocalContext.current
+    val soundEngine = remember(context) { SoundEngine(context) }
+    DisposableEffect(soundEngine) {
         onDispose { soundEngine.release() }
     }
 
@@ -120,10 +122,25 @@ fun RaceScreen(
     var resultSummary by remember(session.sessionKey) { mutableStateOf<RaceResultSummary?>(null) }
 
     BackHandler {
+        soundEngine.playUiClick()
         if (resultSummary != null) {
             onExitToGarage()
         } else {
             isPaused = !isPaused
+        }
+    }
+
+    LaunchedEffect(session.sessionKey) {
+        soundEngine.playRaceMusic(stageSpec.id)
+    }
+
+    LaunchedEffect(isPaused, resultSummary != null) {
+        if (resultSummary != null) {
+            soundEngine.stopEngineLoops()
+        } else if (isPaused) {
+            soundEngine.pauseMusicAndEngine()
+        } else {
+            soundEngine.resumeMusicAndEngine()
         }
     }
 
@@ -144,6 +161,11 @@ fun RaceScreen(
                     )
                     val snap = engine.hudSnapshot()
                     hud = snap
+                    soundEngine.updateEngineLoop(
+                        rpmNormalized = snap.rpmNormalized,
+                        throttle = if (gasPressed) 1f else 0f,
+                        active = !snap.finished && !isPaused
+                    )
                     if (snap.finished && resultSummary == null) {
                         val summary = engine.buildResultSummary(forcedQuit = false)
                         resultSummary = summary
@@ -240,20 +262,29 @@ fun RaceScreen(
                 TacticalSpriteSquareButton(
                     spriteRes = R.drawable.hud_btn_sound,
                     contentDescription = stringResource(R.string.sound_toggle_desc),
-                    onClick = { isMuted = soundEngine.toggleMute() },
+                    onClick = {
+                        isMuted = soundEngine.toggleMute()
+                        soundEngine.playUiClick()
+                    },
                     tag = "race_mute_button",
                     dimmed = isMuted
                 )
                 TacticalSpriteSquareButton(
                     spriteRes = R.drawable.hud_btn_restart,
                     contentDescription = stringResource(R.string.restart_button_desc),
-                    onClick = onRestart,
+                    onClick = {
+                        soundEngine.playUiClick()
+                        onRestart()
+                    },
                     tag = "race_quick_restart_button"
                 )
                 TacticalSpriteSquareButton(
                     spriteRes = R.drawable.hud_btn_pause,
                     contentDescription = stringResource(R.string.pause_button_desc),
-                    onClick = { isPaused = true },
+                    onClick = {
+                        soundEngine.playUiClick()
+                        isPaused = true
+                    },
                     tag = "race_pause_button"
                 )
             }
@@ -328,9 +359,16 @@ fun RaceScreen(
             PauseOverlay(
                 stageName = stageSpec.name,
                 distanceMeters = hud.distanceMeters,
-                onResume = { isPaused = false },
-                onRestart = onRestart,
+                onResume = {
+                    soundEngine.playUiClick()
+                    isPaused = false
+                },
+                onRestart = {
+                    soundEngine.playUiClick()
+                    onRestart()
+                },
                 onQuit = {
+                    soundEngine.playUiClick()
                     if (hud.distanceMeters > 15) {
                         onRaceFinished(engine.buildResultSummary(forcedQuit = true))
                     }
@@ -344,8 +382,14 @@ fun RaceScreen(
             RaceResultOverlay(
                 summary = summary,
                 stageName = stageSpec.name,
-                onRaceAgain = onRestart,
-                onGarage = onExitToGarage
+                onRaceAgain = {
+                    soundEngine.playUiClick()
+                    onRestart()
+                },
+                onGarage = {
+                    soundEngine.playUiClick()
+                    onExitToGarage()
+                }
             )
         }
     }

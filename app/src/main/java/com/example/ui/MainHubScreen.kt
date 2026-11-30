@@ -43,6 +43,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -58,9 +60,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.ChestReward
+import com.example.data.EconomyConfig
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameData
+import com.example.game.AudioCue
 import com.example.game.RaceMode
+import com.example.game.SoundEngine
 import com.example.game.render.GameSpriteAtlas
 import com.example.ui.theme.GarageCardBorder
 import com.example.ui.theme.GarageDarkBg
@@ -88,6 +93,27 @@ fun MainHubScreen(
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
     val chestReward by viewModel.chestReward.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val hubSound = remember(context) { SoundEngine(context) }
+    DisposableEffect(hubSound) {
+        onDispose { hubSound.release() }
+    }
+
+    LaunchedEffect(activeRace != null, selectedTab) {
+        if (activeRace != null) {
+            hubSound.stopMusic()
+        } else {
+            val cue = if (selectedTab == HubTab.GARAGE) AudioCue.BGM_GARAGE else AudioCue.BGM_MENU
+            hubSound.playMusic(cue)
+        }
+    }
+
+    LaunchedEffect(chestReward) {
+        if (chestReward != null) {
+            hubSound.playChestOpen()
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(bannerMessage) {
@@ -166,17 +192,71 @@ fun MainHubScreen(
                     selectedStageId = selectedStageId,
                     isBusy = isBusy,
                     snackbarHostState = snackbarHostState,
-                    onSelectTab = viewModel::selectTab,
-                    onSelectStage = viewModel::selectStage,
-                    onStartRace = viewModel::startRace,
-                    onOpenChest = viewModel::openChest,
-                    onSelectVehicle = viewModel::selectVehicle,
-                    onUnlockVehicle = viewModel::unlockVehicle,
-                    onUpgradeStat = viewModel::upgradeStat,
-                    onSetVehiclePaint = viewModel::setVehiclePaint,
-                    onSetDriverStyle = viewModel::setDriverStyle,
-                    onUnlockOrEquipPart = viewModel::unlockOrEquipPart,
-                    onSignOut = onSignOut
+                    onSelectTab = { tab ->
+                        hubSound.playUiClick()
+                        viewModel.selectTab(tab)
+                    },
+                    onSelectStage = { stageId ->
+                        hubSound.playUiClick()
+                        viewModel.selectStage(stageId)
+                    },
+                    onStartRace = { mode, stageId ->
+                        hubSound.playUiClick()
+                        viewModel.startRace(mode, stageId)
+                    },
+                    onOpenChest = {
+                        hubSound.playUiClick()
+                        viewModel.openChest()
+                    },
+                    onSelectVehicle = { vehicleId ->
+                        hubSound.playUiClick()
+                        viewModel.selectVehicle(vehicleId)
+                    },
+                    onUnlockVehicle = { spec ->
+                        if (state.data.profile.coins >= spec.unlockCost) {
+                            hubSound.playVehicleUnlock()
+                        } else {
+                            hubSound.playUiClick()
+                        }
+                        viewModel.unlockVehicle(spec)
+                    },
+                    onUpgradeStat = { vehicleId, stat ->
+                        val veh = state.data.progressForVehicle(vehicleId)
+                        val lvl = when (stat) {
+                            com.example.data.UpgradeStat.ENGINE -> veh.engineLevel
+                            com.example.data.UpgradeStat.GRIP -> veh.gripLevel
+                            com.example.data.UpgradeStat.SUSPENSION -> veh.suspensionLevel
+                            com.example.data.UpgradeStat.DRIVETRAIN -> veh.drivetrainLevel
+                        }
+                        if (lvl < EconomyConfig.MAX_UPGRADE_LEVEL && state.data.profile.coins >= GameCatalog.upgradeCost(lvl)) {
+                            hubSound.playUpgrade()
+                        } else {
+                            hubSound.playUiClick()
+                        }
+                        viewModel.upgradeStat(vehicleId, stat)
+                    },
+                    onSetVehiclePaint = { vehicleId, paintIdx ->
+                        hubSound.playUiClick()
+                        viewModel.setVehiclePaint(vehicleId, paintIdx)
+                    },
+                    onSetDriverStyle = { colorIdx, helmetIdx ->
+                        hubSound.playUiClick()
+                        viewModel.setDriverStyle(colorIdx, helmetIdx)
+                    },
+                    onUnlockOrEquipPart = { part ->
+                        val unlocked = part.id == GameCatalog.PART_NONE ||
+                            state.data.profile.unlockedParts.contains(part.id)
+                        when {
+                            unlocked -> hubSound.playUiClick()
+                            state.data.profile.coins >= part.cost -> hubSound.playPurchase()
+                            else -> hubSound.playUiClick()
+                        }
+                        viewModel.unlockOrEquipPart(part)
+                    },
+                    onSignOut = {
+                        hubSound.playUiClick()
+                        onSignOut()
+                    }
                 )
             }
         }
@@ -185,7 +265,10 @@ fun MainHubScreen(
     chestReward?.let { reward ->
         ChestRewardDialog(
             reward = reward,
-            onDismiss = viewModel::dismissChestReward
+            onDismiss = {
+                hubSound.playUiClick()
+                viewModel.dismissChestReward()
+            }
         )
     }
 }

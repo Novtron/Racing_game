@@ -1,6 +1,7 @@
 package com.example.game
 
 import androidx.compose.ui.graphics.Color
+import com.example.data.EconomyConfig
 import com.example.data.GameCatalog
 import com.example.data.StageSpec
 import com.example.data.VehicleBodyStyle
@@ -94,6 +95,8 @@ class HillClimbEngine(
     private var dustEmitTimer = 0f
     private var snowEmitTimer = 0f
     private var scrapeSparkTimer = 0f
+    private var lowFuelBeepTimer = 0f
+    private var lastBrakePressed = false
 
     init {
         reset()
@@ -139,6 +142,8 @@ class HillClimbEngine(
         dustEmitTimer = 0f
         snowEmitTimer = 0f
         scrapeSparkTimer = 0f
+        lowFuelBeepTimer = 0f
+        lastBrakePressed = false
 
         collectibles.clear()
         particles.clear()
@@ -231,6 +236,23 @@ class HillClimbEngine(
         updateParticlesAndPopups(clampedDt)
         updateCamera(clampedDt)
         ensureTerrainAhead(vehicle.x)
+
+        // Live audio updates: engine RPM loop & low-fuel warning pulse
+        val engineRunning = !finished && fuel > 0f && !vehicle.driverDown
+        soundEngine?.updateEngineLoop(
+            rpmNormalized = vehicle.rpmNormalized,
+            throttle = if (gasPressed && engineRunning) vehicle.throttleSmoothed else 0f,
+            active = engineRunning
+        )
+        if (!finished && fuel in 0.001f..0.26f) {
+            lowFuelBeepTimer += clampedDt
+            if (lowFuelBeepTimer >= 1.15f) {
+                lowFuelBeepTimer = 0f
+                soundEngine?.playLowFuel()
+            }
+        } else {
+            lowFuelBeepTimer = 0f
+        }
     }
 
     /**
@@ -270,6 +292,10 @@ class HillClimbEngine(
         val riderControlAllowed = !finished && !vehicle.driverDown
         val effectiveGas = gasPressed && powerAllowed
         val effectiveBrake = brakePressed && powerAllowed
+        if (effectiveBrake && !lastBrakePressed && abs(vehicle.vx) > 2.2f && (vehicle.rearWheel.grounded || vehicle.frontWheel.grounded)) {
+            soundEngine?.playBrake()
+        }
+        lastBrakePressed = effectiveBrake
 
         // Fuel consumption
         if (!finished) {
@@ -321,10 +347,13 @@ class HillClimbEngine(
             dt = dt
         )
 
-        // React to chassis scrape impacts with sparks
+        // React to chassis scrape or heavy landing impacts with sparks & SFX
         if (events.chassisImpactSpeed > 3.2f && scrapeSparkTimer <= 0f) {
             scrapeSparkTimer = 0.14f
             spawnSparkBurst(vehicle.x, vehicle.y - vehicleSpec.chassisHeight * 0.25f, 6)
+            soundEngine?.playImpact((events.chassisImpactSpeed / 10f).coerceIn(0.35f, 1.0f))
+        } else if (events.maxImpactSpeed > 5.8f) {
+            soundEngine?.playImpact((events.maxImpactSpeed / 12f).coerceIn(0.30f, 0.90f))
         }
 
         // Handle driver roof / head collision with physical Rollcage bounce impulse or Driver Down
@@ -337,7 +366,7 @@ class HillClimbEngine(
                 vehicle.vy = max(vehicle.vy + events.headNormalY * 4.8f, 4.6f)
                 val sinT = sin(vehicle.theta)
                 vehicle.omega += if (sinT >= 0f) -3.8f else 3.8f
-                soundEngine?.playCrash()
+                soundEngine?.playRollcageHit()
                 spawnSparkBurst(events.headContactX, events.headContactY + 0.15f, 14)
                 spawnPopup("ROLLCAGE SAVED!", "${vehicle.rollcageHitsLeft} left", vehicle.x, vehicle.y + 1.6f, FuelOrange)
             } else {
@@ -379,13 +408,14 @@ class HillClimbEngine(
             airRotationAccum += vehicle.omega * dt
             if (abs(airRotationAccum) >= 5.55f) {
                 val isBackflip = airRotationAccum > 0f
+                val flipCoins = EconomyConfig.FLIP_BONUS_COINS
                 flipsCount++
-                coinsFromStunts += 1000L
+                coinsFromStunts += flipCoins
                 airRotationAccum = 0f
                 soundEngine?.playFlip()
                 spawnPopup(
                     if (isBackflip) "BACKFLIP!" else "FRONTFLIP!",
-                    "+1000",
+                    "+$flipCoins",
                     vehicle.x,
                     vehicle.y + 2.2f,
                     TrophyGold
@@ -395,10 +425,13 @@ class HillClimbEngine(
             lastGroundContact = false
         } else {
             if (!lastGroundContact && airTime >= 1.25f) {
-                val bonus = ((airTime * 150f).toLong() / 50L) * 50L
-                val clampedBonus = bonus.coerceIn(150L, 1200L)
+                val bonus = ((airTime * EconomyConfig.AIR_TIME_COINS_PER_SECOND).toLong() / 25L) * 25L
+                val clampedBonus = bonus.coerceIn(
+                    EconomyConfig.AIR_TIME_MIN_COINS,
+                    EconomyConfig.AIR_TIME_MAX_COINS
+                )
                 coinsFromStunts += clampedBonus
-                soundEngine?.playCoin()
+                soundEngine?.playStuntBonus()
                 spawnPopup("AIR TIME!", "+$clampedBonus", vehicle.x, vehicle.y + 1.8f, GemCyan)
             }
             airTime = 0f
@@ -409,9 +442,10 @@ class HillClimbEngine(
                 wheelieTime += dt
                 if (wheelieTime >= 2.1f) {
                     wheelieTime = 0f
-                    coinsFromStunts += 300L
-                    soundEngine?.playCoin()
-                    spawnPopup("WHEELIE!", "+300", vehicle.x, vehicle.y + 1.7f, Color(0xFF76FF03))
+                    val wheelieCoins = EconomyConfig.WHEELIE_BONUS_COINS
+                    coinsFromStunts += wheelieCoins
+                    soundEngine?.playStuntBonus()
+                    spawnPopup("WHEELIE!", "+$wheelieCoins", vehicle.x, vehicle.y + 1.7f, Color(0xFF76FF03))
                 }
             } else {
                 wheelieTime = max(0f, wheelieTime - dt * 2f)
@@ -519,7 +553,7 @@ class HillClimbEngine(
                         coinsFromPickups += item.value.toLong()
                         soundEngine?.playCoin()
                         spawnCoinSparkles(item.x, item.y)
-                        if (item.value >= 100) {
+                        if (item.value >= EconomyConfig.COIN_VALUE_GOLD) {
                             spawnPopup("+${item.value}", "", item.x, item.y + 0.8f, TrophyGold)
                         }
                     }
@@ -590,9 +624,19 @@ class HillClimbEngine(
         finished = true
         finishReason = reason
         when (reason) {
-            FinishReason.FINISHED -> soundEngine?.playVictory()
-            FinishReason.DRIVER_DOWN, FinishReason.OUT_OF_FUEL -> soundEngine?.playCrash()
-            else -> Unit
+            FinishReason.FINISHED -> {
+                if (mode == RaceMode.CUP && finishedCupPosition >= 4) {
+                    soundEngine?.playDefeat()
+                } else {
+                    soundEngine?.playVictory()
+                }
+            }
+            FinishReason.DRIVER_DOWN -> {
+                soundEngine?.playRollover()
+                soundEngine?.playDefeat()
+            }
+            FinishReason.OUT_OF_FUEL -> soundEngine?.playDefeat()
+            else -> soundEngine?.stopEngineLoops()
         }
     }
 
@@ -605,13 +649,13 @@ class HillClimbEngine(
         val cupBonus = if (mode == RaceMode.CUP && reason == FinishReason.FINISHED) {
             when (position) {
                 1 -> stage.cupWinCoins
-                2 -> (stage.cupWinCoins * 0.6f).toLong()
-                3 -> (stage.cupWinCoins * 0.35f).toLong()
-                else -> 150L
+                2 -> (stage.cupWinCoins * EconomyConfig.CUP_SECOND_PLACE_RATIO).toLong()
+                3 -> (stage.cupWinCoins * EconomyConfig.CUP_THIRD_PLACE_RATIO).toLong()
+                else -> EconomyConfig.CUP_FOURTH_PLACE_COINS
             }
         } else 0L
 
-        val distanceBonus = (maxDistanceMeters * 2L)
+        val distanceBonus = (maxDistanceMeters * EconomyConfig.DISTANCE_BONUS_PER_METER)
         val trophies = if (mode == RaceMode.CUP) {
             when {
                 reason != FinishReason.FINISHED -> -15L

@@ -462,4 +462,160 @@ class VehiclePhysicsTest {
         assertEquals("Deterministic pitch angle", engA.vehicle.theta, engB.vehicle.theta, 1e-5f)
         assertEquals("Deterministic wheel angle", engA.vehicle.rearWheel.angle, engB.vehicle.rearWheel.angle, 1e-5f)
     }
+
+    private data class SlipTelemetry(
+        val avgSlipVel: Float,
+        val peakSlipVel: Float,
+        val rolledOver: Boolean
+    )
+
+    private fun measureVehicleSlip(
+        vehicleId: String,
+        eng: Long,
+        grip: Long,
+        susp: Long,
+        drive: Long
+    ): SlipTelemetry {
+        val track = CustomTerrain(
+            heightFn = { x ->
+                if (x <= 6f) 0f else sin((x - 6f) * 0.16f) * 0.65f + (x - 6f) * 0.04f
+            },
+            material = SurfaceMaterial("slick_snow_dirt", friction = 0.45f, rollingResistance = 0.02f, restitution = 0.10f)
+        )
+        val stage = GameCatalog.stageById(GameCatalog.STAGE_WINTER)
+        val spec = GameCatalog.vehicleById(vehicleId)
+        val progress = VehicleProgress(
+            vehicleId = vehicleId,
+            unlocked = true,
+            engineLevel = eng,
+            gripLevel = grip,
+            suspensionLevel = susp,
+            drivetrainLevel = drive
+        )
+        val engine = HillClimbEngine(
+            mode = RaceMode.ADVENTURE,
+            stage = stage,
+            vehicleSpec = spec,
+            vehicleProgress = progress,
+            equippedPart = GameCatalog.PART_NONE,
+            soundEngine = null,
+            terrain = track,
+            randomSeed = 7
+        )
+
+        var sumSlip = 0.0
+        var samples = 0
+        var peakSlip = 0f
+        runSeconds(engine, 2.2f, gas = true) {
+            val groundedRear = engine.vehicle.rearWheel.grounded
+            val groundedFront = engine.vehicle.frontWheel.grounded
+            if (groundedRear || groundedFront) {
+                val rSlip = if (groundedRear) abs(engine.vehicle.rearWheel.slipVelocity) else 0f
+                val fSlip = if (groundedFront) abs(engine.vehicle.frontWheel.slipVelocity) else 0f
+                val stepSlip = max(rSlip, fSlip)
+                sumSlip += stepSlip
+                samples++
+                peakSlip = max(peakSlip, stepSlip)
+            }
+        }
+        val avgSlip = if (samples > 0) (sumSlip / samples).toFloat() else 0f
+        return SlipTelemetry(
+            avgSlipVel = avgSlip,
+            peakSlipVel = peakSlip,
+            rolledOver = engine.finishReason == FinishReason.DRIVER_DOWN
+        )
+    }
+
+    @Test
+    fun scenario15_upgradesStrictlyReduceSlipAcrossAllVehicles() {
+        val tolerance = 0.03f
+        val sb = StringBuilder()
+        sb.appendLine("\n=== STAGE 4 SLIP TABLE (Avg Slip Velocity m/s, Levels 0..10) ===")
+
+        for (spec in GameCatalog.vehicles) {
+            val allSlips = mutableListOf<Float>()
+            val engSlips = mutableListOf<Float>()
+            val gripSlips = mutableListOf<Float>()
+            val suspSlips = mutableListOf<Float>()
+            val driveSlips = mutableListOf<Float>()
+
+            for (lvl in 0L..10L) {
+                val allRes = measureVehicleSlip(spec.id, lvl, lvl, lvl, lvl)
+                val engRes = measureVehicleSlip(spec.id, lvl, 0L, 0L, 0L)
+                val gripRes = measureVehicleSlip(spec.id, 0L, lvl, 0L, 0L)
+                val suspRes = measureVehicleSlip(spec.id, 0L, 0L, lvl, 0L)
+                val driveRes = measureVehicleSlip(spec.id, 0L, 0L, 0L, lvl)
+
+                assertFalse("${spec.name} All Lv$lvl must not flip/roll over", allRes.rolledOver)
+                assertFalse("${spec.name} Engine Lv$lvl must not flip/roll over", engRes.rolledOver)
+                assertFalse("${spec.name} Grip Lv$lvl must not flip/roll over", gripRes.rolledOver)
+                assertFalse("${spec.name} Susp Lv$lvl must not flip/roll over", suspRes.rolledOver)
+                assertFalse("${spec.name} Drive Lv$lvl must not flip/roll over", driveRes.rolledOver)
+
+                allSlips.add(allRes.avgSlipVel)
+                engSlips.add(engRes.avgSlipVel)
+                gripSlips.add(gripRes.avgSlipVel)
+                suspSlips.add(suspRes.avgSlipVel)
+                driveSlips.add(driveRes.avgSlipVel)
+            }
+
+            fun verifyDecreasing(label: String, values: List<Float>) {
+                for (i in 1 until values.size) {
+                    assertTrue(
+                        "${spec.name} [$label] slip increased from Lv${i - 1} (${values[i - 1]}) to Lv$i (${values[i]})",
+                        values[i] <= values[i - 1] + tolerance
+                    )
+                }
+                assertTrue(
+                    "${spec.name} [$label] Lv10 (${values.last()}) must be strictly less slippery than Lv0 (${values.first()})",
+                    values.last() < values.first() * 0.90f
+                )
+            }
+
+            verifyDecreasing("ALL", allSlips)
+            verifyDecreasing("ENGINE", engSlips)
+            verifyDecreasing("GRIP", gripSlips)
+            verifyDecreasing("SUSP", suspSlips)
+            verifyDecreasing("DRIVE", driveSlips)
+
+            sb.appendLine("${spec.name} | ALL  : " + allSlips.mapIndexed { i, v -> "L$i=%.2f".format(v) }.joinToString(" "))
+            sb.appendLine("${spec.name} | ENG  : " + engSlips.mapIndexed { i, v -> "L$i=%.2f".format(v) }.joinToString(" "))
+            sb.appendLine("${spec.name} | GRIP : " + gripSlips.mapIndexed { i, v -> "L$i=%.2f".format(v) }.joinToString(" "))
+            sb.appendLine("${spec.name} | SUSP : " + suspSlips.mapIndexed { i, v -> "L$i=%.2f".format(v) }.joinToString(" "))
+            sb.appendLine("${spec.name} | DRIVE: " + driveSlips.mapIndexed { i, v -> "L$i=%.2f".format(v) }.joinToString(" "))
+        }
+        println(sb.toString())
+    }
+
+    @Test
+    fun scenario16_economyAndMissingAudioSafety() {
+        // Exponential upgrade curve strictly increases with widening step increments
+        var prevCost = 0L
+        var prevDelta = 0L
+        for (lvl in 1L..19L) {
+            val cost = GameCatalog.upgradeCost(lvl)
+            assertTrue("Upgrade cost Lv$lvl ($cost) > previous ($prevCost)", cost > prevCost)
+            if (lvl >= 3L) {
+                val delta = cost - prevCost
+                assertTrue("Exponential step delta Lv$lvl ($delta) >= previous delta ($prevDelta)", delta >= prevDelta)
+                prevDelta = delta
+            }
+            prevCost = cost
+        }
+        // SoundEngine without context or audio files must never throw
+        val sound = com.example.game.SoundEngine(null)
+        sound.playMusic(com.example.game.AudioCue.BGM_MENU)
+        sound.playMusic(com.example.game.AudioCue.BGM_GARAGE)
+        sound.playRaceMusic(GameCatalog.STAGE_WINTER)
+        sound.updateEngineLoop(0.8f, throttle = 1f, active = true)
+        sound.playBrake()
+        sound.playImpact(0.7f)
+        sound.playRollover()
+        sound.playCoin()
+        sound.playPurchase()
+        sound.playUpgrade()
+        sound.playVehicleUnlock()
+        sound.playUiClick()
+        sound.release()
+    }
 }

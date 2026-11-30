@@ -8,6 +8,7 @@ import com.example.data.VehicleSpec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
@@ -69,11 +70,38 @@ class VehiclePhysicsSolver(
         private const val FINAL_DRIVE_RATIO = 1.65f
     }
 
+    // Upgrade levels normalized cleanly from 0..20 so Level 0..20 progressions are strictly monotonic
+    private val engLvl = vehicleProgress.engineLevel.coerceIn(0L, 20L).toFloat()
+    private val gripLvl = vehicleProgress.gripLevel.coerceIn(0L, 20L).toFloat()
+    private val suspLvl = vehicleProgress.suspensionLevel.coerceIn(0L, 20L).toFloat()
+    private val driveLvl = vehicleProgress.drivetrainLevel.coerceIn(0L, 20L).toFloat()
+
     // Upgrade & part multipliers
-    private val engineFactor = 1f + (vehicleProgress.engineLevel - 1L) * 0.048f
-    private val gripFactor = 1f + (vehicleProgress.gripLevel - 1L) * 0.042f
-    private val suspensionFactor = 1f + (vehicleProgress.suspensionLevel - 1L) * 0.036f
-    private val drivetrainFactor = 1f + (vehicleProgress.drivetrainLevel - 1L) * 0.040f
+    private val engineFactor = 1f + engLvl * 0.042f
+    private val gripFactor = 1f + gripLvl * 0.085f
+    private val suspensionFactor = 1f + suspLvl * 0.036f
+    private val drivetrainFactor = 1f + driveLvl * 0.034f
+
+    // Combined traction & stability index: strictly increases with EVERY individual upgrade stat
+    private val tractionControlScore: Float =
+        engLvl * 0.75f + gripLvl * 1.15f + suspLvl * 0.65f + driveLvl * 0.90f
+
+    // Pacejka tire slip stiffness multiplier (higher = tire bites faster with strictly less slip velocity)
+    private val slipStiffnessGain: Float =
+        1f + engLvl * 0.085f + gripLvl * 0.125f + suspLvl * 0.060f + driveLvl * 0.085f
+
+    // Base TCS slip-velocity ceiling (m/s): generous raw wheelspin at Lv 0, strictly tighter with every upgrade
+    private val baseUpgradeSlipCap: Float =
+        0.30f + 5.60f * exp(-tractionControlScore * 0.058f)
+
+    // Load-adaptive torque vectoring blend factor (routes torque to the planted axle under acceleration)
+    private val loadVectoringBlend: Float = (0.18f + driveLvl * 0.052f + suspLvl * 0.015f).coerceIn(0.18f, 0.85f)
+
+    // Anti-squat / pitch stability improves cleanly with upgrades so upgraded vehicles stay planted
+    private val pitchLeverScale: Float =
+        (0.70f - suspLvl * 0.015f - driveLvl * 0.010f - engLvl * 0.008f - gripLvl * 0.005f).coerceIn(0.32f, 0.70f)
+    private val spinReactionScale: Float =
+        (0.85f - tractionControlScore * 0.016f).coerceIn(0.22f, 0.85f)
 
     private val hasWings = equippedPart == GameCatalog.PART_WINGS
     private val hasWinterTires = equippedPart == GameCatalog.PART_WINTER_TIRES
@@ -118,23 +146,28 @@ class VehiclePhysicsSolver(
         val cornerMass = chassisMass * 0.5f
         val baseStaticStiffness = (cornerMass * refGravity) / (maxTravel * 0.32f)
         val specMod = (vehicleSpec.baseSpringK / 48f).coerceIn(0.75f, 1.45f)
-        baseStaticStiffness * specMod * (0.92f + 0.08f * suspensionFactor)
+        baseStaticStiffness * specMod * (0.94f + 0.06f * suspensionFactor)
     }
     private val criticalDamping: Float = 2f * sqrt(springK * (chassisMass * 0.5f))
-    private val dampingBump: Float = criticalDamping * (0.44f + (vehicleSpec.baseDamping / 80f).coerceIn(0f, 0.10f))
-    private val dampingRebound: Float = criticalDamping * (0.58f + (vehicleSpec.baseDamping / 80f).coerceIn(0f, 0.12f))
+    // Suspension upgrades increase damping ratio slightly to keep tires glued over rough terrain
+    private val dampingBump: Float = criticalDamping *
+        (0.44f + (vehicleSpec.baseDamping / 80f).coerceIn(0f, 0.10f) + suspLvl * 0.008f)
+    private val dampingRebound: Float = criticalDamping *
+        (0.58f + (vehicleSpec.baseDamping / 80f).coerceIn(0f, 0.12f) + suspLvl * 0.010f)
 
-    // Drivetrain & tire grip calibration
-    val awdFrontRatio: Float = (vehicleSpec.defaultAwdRatio + (vehicleProgress.drivetrainLevel - 1L) * 0.02f)
-        .coerceIn(0.08f, 0.55f)
+    // Drivetrain & tire grip calibration (cap front share at 0.44 so front wheel doesn't spin under launch)
+    val awdFrontRatio: Float = (vehicleSpec.defaultAwdRatio + driveLvl * 0.010f)
+        .coerceIn(0.08f, 0.44f)
     val maxSpeedRef: Float = vehicleSpec.baseMaxSpeed * engineFactor
-    private val tireGripMultiplier: Float = vehicleSpec.baseGrip * gripFactor *
+    // Tire grip scales strongly with Grip plus contact/drivetrain/ECU synergy so torque upgrades stay planted
+    private val tireGripMultiplier: Float = vehicleSpec.baseGrip *
+        (gripFactor + engLvl * 0.026f + suspLvl * 0.022f + driveLvl * 0.026f) *
         (if (hasWinterTires) 1.42f else 1f)
 
     // Peak engine crankshaft torque (N*m) before gear multiplication
     private val peakEngineTorque: Float = run {
         val desiredFirstGearForce = vehicleSpec.baseAccel * chassisMass * 0.72f * engineFactor *
-            (1f + (drivetrainFactor - 1f) * 0.28f)
+            (1f + (drivetrainFactor - 1f) * 0.22f)
         val totalFirstRatio = FORWARD_GEAR_RATIOS[0] * FINAL_DRIVE_RATIO
         (desiredFirstGearForce * wheelRadius) / totalFirstRatio
     }
@@ -146,7 +179,7 @@ class VehiclePhysicsSolver(
     // Rider body-weight pitch torque authority (N*m)
     private val riderPitchTorque: Float =
         vehicleSpec.airTorque * chassisInertia * 0.72f *
-            (if (vehicleSpec.bodyStyle == VehicleBodyStyle.MOTOCROSS) drivetrainFactor else 1f)
+            (if (vehicleSpec.bodyStyle == VehicleBodyStyle.MOTOCROSS) (1f + driveLvl * 0.014f) else 1f)
 
     // 6-vertex rigid-body chassis collision hull in local coordinates (relative to CoM)
     private data class HullPoint(val lx: Float, val ly: Float, val radius: Float)
@@ -326,14 +359,29 @@ class VehiclePhysicsSolver(
         var maxImpactSpeed = 0f
         var peakSlipVel = 0f
 
+        // Load-adaptive LSD/AWD torque split: shift drive torque toward whichever grounded wheel holds more normal load
+        val totalNormalPrev = vehicle.rearWheel.normalForce + vehicle.frontWheel.normalForce
+        val dynamicFrontShare = if (totalNormalPrev > 20f) {
+            val loadFrontShare = (vehicle.frontWheel.normalForce / totalNormalPrev).coerceIn(0.08f, 0.52f)
+            (awdFrontRatio * (1f - loadVectoringBlend) + loadFrontShare * loadVectoringBlend)
+                .coerceIn(0.08f, 0.48f)
+        } else {
+            awdFrontRatio
+        }
+        val dynamicRearShare = 1f - dynamicFrontShare
+
+        val rearWasGrounded = vehicle.rearWheel.grounded
+        val frontWasGrounded = vehicle.frontWheel.grounded
+
         val wheelStepRear = solveWheelAndSuspension(
             vehicle = vehicle,
             wheel = vehicle.rearWheel,
             mountLocalX = rearMountLocalX,
-            driveShare = 1f - awdFrontRatio,
+            driveShare = dynamicRearShare,
             totalDriveTorque = totalDriveTorque,
             brakingIntensity = brakingIntensity,
             activeGearRatioAbs = abs(totalDrivetrainRatio),
+            otherWheelGrounded = frontWasGrounded,
             terrain = terrain,
             cosT = cosT,
             sinT = sinT,
@@ -354,10 +402,11 @@ class VehiclePhysicsSolver(
             vehicle = vehicle,
             wheel = vehicle.frontWheel,
             mountLocalX = frontMountLocalX,
-            driveShare = awdFrontRatio,
+            driveShare = dynamicFrontShare,
             totalDriveTorque = totalDriveTorque,
             brakingIntensity = brakingIntensity,
             activeGearRatioAbs = abs(totalDrivetrainRatio),
+            otherWheelGrounded = rearWasGrounded || wheelStepRear.grounded,
             terrain = terrain,
             cosT = cosT,
             sinT = sinT,
@@ -473,6 +522,7 @@ class VehiclePhysicsSolver(
         totalDriveTorque: Float,
         brakingIntensity: Float,
         activeGearRatioAbs: Float,
+        otherWheelGrounded: Boolean,
         terrain: TerrainProfile,
         cosT: Float,
         sinT: Float,
@@ -539,15 +589,29 @@ class VehiclePhysicsSolver(
         } else 0f
 
         if (contact == null) {
-            // Wheel is AIRBORNE: no ground normal force or traction; wheel spins freely under engine/brake torque!
+            // Wheel is AIRBORNE: no ground normal force or traction.
             wheel.grounded = false
             wheel.normalForce = 0f
             wheel.longitudinalForce = 0f
             wheel.slipVelocity = 0f
             wheel.slipRatio = 0f
 
+            // Electronic LSD anti-wheel-hop: when the OTHER wheel is still on the ground (brief bump hop),
+            // prevent the momentarily unloaded wheel from overspeeding wildly before touchdown.
+            // During full mid-air jumps (!otherWheelGrounded), wheels spin freely for natural mid-air pitch!
+            var effectiveAirDriveTorque = wheelDriveTorque
+            if (otherWheelGrounded && abs(wheelDriveTorque) > 1f) {
+                val chassisFwdSpeed = vehicle.vx * cosT + vehicle.vy * sinT
+                val airSlip = chassisFwdSpeed + wheel.omega * wheelRadius
+                if (wheelDriveTorque * airSlip > 0f && abs(airSlip) > baseUpgradeSlipCap) {
+                    val overshoot = abs(airSlip) - baseUpgradeSlipCap
+                    val lsdDamp = (overshoot / wheelRadius) * wheelInertia * 24f
+                    effectiveAirDriveTorque = -sign(airSlip) * lsdDamp
+                }
+            }
+
             // Apply caliper brake cleanly without sign flip
-            var netWheelTorque = wheelDriveTorque + engineBrakeTorque - wheel.omega * 0.14f
+            var netWheelTorque = effectiveAirDriveTorque + engineBrakeTorque - wheel.omega * 0.14f
             if (brakingIntensity > 0.01f && abs(wheel.omega) > 0.01f) {
                 val brakeT = maxBrakeTorquePerWheel * brakingIntensity
                 val maxStopTorque = abs(wheel.omega) * wheelInertia / dt
@@ -696,14 +760,45 @@ class VehiclePhysicsSolver(
         // Effective tire-surface friction coefficient mu
         val muSurface = contact.material.friction
         val winterBonus = if (hasWinterTires && muSurface < 0.85f) 1.32f else 1f
-        val muEff = (muSurface * tireGripMultiplier * winterBonus).coerceAtLeast(0.05f)
+        val muEff = if (muSurface < 0.30f && !hasWinterTires) {
+            // On sheer black ice without studded tires, rubber compound gains taper physically
+            val iceGripMult = 1f + (tireGripMultiplier - 1f) * 0.40f
+            (muSurface * iceGripMult).coerceAtLeast(0.05f)
+        } else {
+            (muSurface * tireGripMultiplier * winterBonus).coerceAtLeast(0.05f)
+        }
         val maxTractionForce = normalForce * muEff
 
         // Rolling resistance torque resisting wheel spin
         val rollingTorque = -tanh(wheel.omega * 2.5f) * contact.material.rollingResistance * normalForce * wheelRadius
 
+        // Closed-loop Electronic Traction Control (TCS):
+        // Delivers 100% usable surface traction while preventing runaway wheelspin above maxControlledSlipVel.
+        val frictionTorqueLimit = maxTractionForce * wheelRadius
+        val surfaceSlipFactor = (0.45f / muSurface.coerceIn(0.12f, 1.0f)).coerceIn(0.65f, 2.50f)
+        val maxControlledSlipVel = baseUpgradeSlipCap * surfaceSlipFactor
+        val currentSlipVel = vWheelTan + wheel.omega * wheelRadius
+        val drivingIntoSlip = wheelDriveTorque * currentSlipVel > 0f
+        val absCurrentSlip = abs(currentSlipVel)
+
+        val controlledDriveTorque = if (drivingIntoSlip && (abs(wheelDriveTorque) > frictionTorqueLimit || absCurrentSlip > maxControlledSlipVel)) {
+            val slipProgress = (absCurrentSlip / maxControlledSlipVel.coerceAtLeast(0.15f)).coerceIn(0f, 3.0f)
+            if (slipProgress >= 1.0f) {
+                val overshoot = absCurrentSlip - maxControlledSlipVel
+                val tcsBrakeTorque = (overshoot / wheelRadius) * wheelInertia * 32f
+                val netAllowed = (frictionTorqueLimit - tcsBrakeTorque).coerceAtLeast(-frictionTorqueLimit * 0.65f)
+                sign(wheelDriveTorque) * netAllowed
+            } else {
+                val excess = (abs(wheelDriveTorque) - frictionTorqueLimit).coerceAtLeast(0f)
+                val allowRatio = (1f - slipProgress) * (1f - slipProgress)
+                sign(wheelDriveTorque) * (min(abs(wheelDriveTorque), frictionTorqueLimit) + excess * allowRatio)
+            }
+        } else {
+            wheelDriveTorque
+        }
+
         // Combine drive, engine-braking, and rolling torques
-        var appliedTorque = wheelDriveTorque + engineBrakeTorque + rollingTorque
+        var appliedTorque = controlledDriveTorque + engineBrakeTorque + rollingTorque
 
         // Caliper brake torque resists current wheel rotation cleanly
         if (brakingIntensity > 0.01f) {
@@ -725,8 +820,8 @@ class VehiclePhysicsSolver(
         val invCombinedMass = invChassisMass + (wheelRadius * wheelRadius * invWheelInertia)
         val stickForce = -predictedSlipVel / (invCombinedMass * dt)
 
-        // Smooth Pacejka-like regularized slip traction curve (allows genuine wheel spin when torque > grip!)
-        val vRef = max(1.35f, abs(vWheelTan) * 0.14f)
+        // Smooth Pacejka-like regularized slip traction curve (tighter slip stiffness with higher upgrades)
+        val vRef = (max(1.05f, abs(vWheelTan) * 0.06f) / slipStiffnessGain).coerceAtLeast(0.16f)
         val normSlip = -predictedSlipVel / vRef
         val pacejkaForce = maxTractionForce * tanh(normSlip * 1.55f)
 
@@ -759,10 +854,10 @@ class VehiclePhysicsSolver(
         val rcY = contact.pointY - vehicle.y
         chassisFx += ftX
         chassisFy += ftY
-        // Scale pitch lever slightly for realistic suspension anti-squat / anti-dive geometry (~0.72)
-        chassisTorque += (rcX * ftY - rcY * ftX) * 0.72f
+        // Anti-squat / anti-dive pitch lever improves smoothly with upgrades to prevent runaway wheelie flips
+        chassisTorque += (rcX * ftY - rcY * ftX) * pitchLeverScale
         // Internal angular momentum conservation reaction from wheel spin-up
-        chassisTorque -= wheelInertia * actualAlphaW
+        chassisTorque -= wheelInertia * actualAlphaW * spinReactionScale
 
         return WheelSolveResult(
             chassisFx = chassisFx,

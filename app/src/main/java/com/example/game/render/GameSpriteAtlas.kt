@@ -141,9 +141,9 @@ class GameSpriteAtlas(private val context: Context) {
         return image(
             when (style) {
                 VehicleBodyStyle.JEEP -> if (compressed) R.drawable.part_shock_orange_comp else R.drawable.veh_jeep_shock
-                VehicleBodyStyle.MOTOCROSS -> R.drawable.veh_moto_fork
+                VehicleBodyStyle.MOTOCROSS -> if (compressed) R.drawable.part_shock_orange_comp else R.drawable.part_shock_orange
                 VehicleBodyStyle.DUNE_BUGGY -> if (compressed) R.drawable.veh_buggy_shock_b else R.drawable.veh_buggy_shock_a
-                VehicleBodyStyle.SPORTS_CAR -> R.drawable.veh_sports_shock
+                VehicleBodyStyle.SPORTS_CAR -> if (compressed) R.drawable.part_shock_orange_comp else R.drawable.veh_sports_shock
                 VehicleBodyStyle.MONSTER_TRUCK -> if (compressed) R.drawable.part_shock_gold_comp else R.drawable.veh_monster_shock
             }
         )

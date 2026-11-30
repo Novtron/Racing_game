@@ -96,7 +96,7 @@ object GameCatalog {
             id = VEHICLE_HILL_CLIMBER,
             name = "Hill Climber",
             subtitle = "Balanced 4x4 Jeep",
-            unlockCost = 0L,
+            unlockCost = EconomyConfig.VEHICLE_COST_HILL_CLIMBER,
             wheelbase = 2.45f,
             chassisWidth = 3.25f,
             chassisHeight = 1.05f,
@@ -118,7 +118,7 @@ object GameCatalog {
             id = VEHICLE_MOTOCROSS,
             name = "Motocross",
             subtitle = "Stunt & Flip Bike",
-            unlockCost = 2500L,
+            unlockCost = EconomyConfig.VEHICLE_COST_MOTOCROSS,
             wheelbase = 1.95f,
             chassisWidth = 2.35f,
             chassisHeight = 0.72f,
@@ -140,7 +140,7 @@ object GameCatalog {
             id = VEHICLE_DUNE_BUGGY,
             name = "Dune Buggy",
             subtitle = "Steep Hill Climber",
-            unlockCost = 6000L,
+            unlockCost = EconomyConfig.VEHICLE_COST_DUNE_BUGGY,
             wheelbase = 2.65f,
             chassisWidth = 3.45f,
             chassisHeight = 0.88f,
@@ -162,7 +162,7 @@ object GameCatalog {
             id = VEHICLE_SPORTS_CAR,
             name = "Sports Car",
             subtitle = "High-Speed Downforce",
-            unlockCost = 12000L,
+            unlockCost = EconomyConfig.VEHICLE_COST_SPORTS_CAR,
             wheelbase = 2.75f,
             chassisWidth = 3.70f,
             chassisHeight = 0.76f,
@@ -184,7 +184,7 @@ object GameCatalog {
             id = VEHICLE_MONSTER_TRUCK,
             name = "Monster Truck",
             subtitle = "Giant Tire Crusher",
-            unlockCost = 22000L,
+            unlockCost = EconomyConfig.VEHICLE_COST_MONSTER_TRUCK,
             wheelbase = 2.95f,
             chassisWidth = 3.85f,
             chassisHeight = 1.25f,
@@ -216,7 +216,7 @@ object GameCatalog {
             terrainRoughness = 1.0f,
             hillAmplitude = 1.0f,
             unlockTrophies = 0L,
-            cupWinCoins = 1200L,
+            cupWinCoins = EconomyConfig.CUP_WIN_COUNTRYSIDE,
             skyTop = Color(0xFF1E88E5),
             skyBottom = Color(0xFF81D4FA),
             mountainColor = Color(0xFF5C8D89),
@@ -237,7 +237,7 @@ object GameCatalog {
             terrainRoughness = 1.08f,
             hillAmplitude = 1.20f,
             unlockTrophies = 0L,
-            cupWinCoins = 1800L,
+            cupWinCoins = EconomyConfig.CUP_WIN_WINTER,
             skyTop = Color(0xFF0A1726),
             skyBottom = Color(0xFF4C7F9C),
             mountainColor = Color(0xFF2B465B),
@@ -259,7 +259,7 @@ object GameCatalog {
             terrainRoughness = 0.95f,
             hillAmplitude = 1.38f,
             unlockTrophies = 150L,
-            cupWinCoins = 2400L,
+            cupWinCoins = EconomyConfig.CUP_WIN_DESERT,
             skyTop = Color(0xFFE65100),
             skyBottom = Color(0xFFFFCC80),
             mountainColor = Color(0xFFBF5A36),
@@ -280,7 +280,7 @@ object GameCatalog {
             terrainRoughness = 1.35f,
             hillAmplitude = 1.32f,
             unlockTrophies = 350L,
-            cupWinCoins = 3200L,
+            cupWinCoins = EconomyConfig.CUP_WIN_FOREST,
             skyTop = Color(0xFF102A27),
             skyBottom = Color(0xFF2E5E4E),
             mountainColor = Color(0xFF1B3B35),
@@ -301,7 +301,7 @@ object GameCatalog {
             terrainRoughness = 1.15f,
             hillAmplitude = 1.45f,
             unlockTrophies = 600L,
-            cupWinCoins = 4500L,
+            cupWinCoins = EconomyConfig.CUP_WIN_MOON,
             skyTop = Color(0xFF050816),
             skyBottom = Color(0xFF141E3C),
             mountainColor = Color(0xFF2D3548),
@@ -319,42 +319,42 @@ object GameCatalog {
             id = PART_NONE,
             name = "Stock Setup",
             description = "Pure classic factory balance",
-            cost = 0L,
+            cost = EconomyConfig.PART_COST_NONE,
             badgeColor = Color(0xFF78909C)
         ),
         TuningPartSpec(
             id = PART_WINGS,
             name = "Flight Wings",
             description = "Glides further in mid-air for huge jumps",
-            cost = 1800L,
+            cost = EconomyConfig.PART_COST_WINGS,
             badgeColor = Color(0xFF29B6F6)
         ),
         TuningPartSpec(
             id = PART_MAGNET,
             name = "Coin Magnet",
             description = "Pulls nearby gold coins right to your ride",
-            cost = 2400L,
+            cost = EconomyConfig.PART_COST_MAGNET,
             badgeColor = Color(0xFFFFC107)
         ),
         TuningPartSpec(
             id = PART_TURBO,
             name = "Overcharged Turbo",
             description = "Hold gas for 2.2s to trigger blue fire boost",
-            cost = 3200L,
+            cost = EconomyConfig.PART_COST_TURBO,
             badgeColor = Color(0xFF2979FF)
         ),
         TuningPartSpec(
             id = PART_WINTER_TIRES,
             name = "Studded Tires",
             description = "+45% traction on slippery winter & mud hills",
-            cost = 2600L,
+            cost = EconomyConfig.PART_COST_WINTER_TIRES,
             badgeColor = Color(0xFF00E5FF)
         ),
         TuningPartSpec(
             id = PART_ROLLCAGE,
             name = "Steel Rollcage",
             description = "Absorbs 2 head-on roof impacts safely",
-            cost = 2200L,
+            cost = EconomyConfig.PART_COST_ROLLCAGE,
             badgeColor = Color(0xFFFF7043)
         )
     )
@@ -386,8 +386,5 @@ object GameCatalog {
     fun nextRankForTrophies(trophies: Long): DriverRank? =
         driverRanks.firstOrNull { trophies < it.minTrophies }
 
-    fun upgradeCost(currentLevel: Long): Long {
-        val lvl = currentLevel.coerceIn(1L, 20L)
-        return (220L * lvl * lvl / 2L) + 150L * lvl
-    }
+    fun upgradeCost(currentLevel: Long): Long = EconomyConfig.upgradeCost(currentLevel)
 }

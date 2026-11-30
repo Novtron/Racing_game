@@ -52,8 +52,8 @@ import com.example.data.StageSpec
 import com.example.data.VehicleBodyStyle
 import com.example.data.VehicleSpec
 import com.example.game.render.GameSpriteAtlas
-import com.example.game.render.drawSuspensionStrut
 import com.example.game.render.drawVehicleChassisAndDriver
+import com.example.game.render.drawVehicleSuspension
 import com.example.game.render.drawWheel
 import com.example.game.render.rememberGameSpriteAtlas
 import com.example.ui.theme.GarageDarkBg
@@ -266,16 +266,26 @@ fun VehiclePreviewStage(
         val frontWheelCenter = Offset(w * 0.46f + halfWB, groundY - wheelRadiusPx)
         val chassisCenter = Offset(
             w * 0.46f,
-            groundY - wheelRadiusPx - vehicleSpec.chassisHeight * 0.56f * ppm + bounce
+            groundY - wheelRadiusPx - (vehicleSpec.chassisHeight * 0.36f + vehicleSpec.maxSuspensionTravel * 0.68f) * ppm + bounce
         )
-        val rearMount = Offset(chassisCenter.x - halfWB, chassisCenter.y + vehicleSpec.chassisHeight * 0.24f * ppm)
-        val frontMount = Offset(chassisCenter.x + halfWB, chassisCenter.y + vehicleSpec.chassisHeight * 0.24f * ppm)
 
         val alpha = if (locked) 0.48f else 1f
-        val shockSprite = atlas.vehicleShock(vehicleSpec.bodyStyle, 0.35f, 4)
-        val wishbone = if (vehicleSpec.bodyStyle != VehicleBodyStyle.MOTOCROSS) atlas.wishboneArm else null
-        drawSuspensionStrut(rearMount, rearWheelCenter, ppm, shockSprite = shockSprite, wishboneSprite = wishbone, isFront = false, alpha = alpha)
-        drawSuspensionStrut(frontMount, frontWheelCenter, ppm, shockSprite = shockSprite, wishboneSprite = wishbone, isFront = true, alpha = alpha)
+        val previewCompRatio = (0.32f + sin(phase * 2f) * 0.10f).coerceIn(0.15f, 0.55f)
+        drawVehicleSuspension(
+            chassisCenterPx = chassisCenter,
+            thetaRad = pitch,
+            bodyStyle = vehicleSpec.bodyStyle,
+            wheelbaseMeters = vehicleSpec.wheelbase,
+            comOffsetXMeters = 0f,
+            rearWheelPx = rearWheelCenter,
+            frontWheelPx = frontWheelCenter,
+            rearCompressionRatio = previewCompRatio,
+            frontCompressionRatio = previewCompRatio,
+            suspensionLevel = 1,
+            ppm = ppm,
+            atlas = atlas,
+            alpha = alpha
+        )
 
         drawVehicleChassisAndDriver(
             centerPx = chassisCenter,

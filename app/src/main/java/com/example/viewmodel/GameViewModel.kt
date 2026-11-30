@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ChestReward
+import com.example.data.EconomyConfig
 import com.example.data.GameCatalog
 import com.example.data.GameRepository
 import com.example.data.PlayerGameData
@@ -211,8 +212,8 @@ class GameViewModel(
             UpgradeStat.SUSPENSION -> veh.suspensionLevel
             UpgradeStat.DRIVETRAIN -> veh.drivetrainLevel
         }
-        if (currentLevel >= 20L) {
-            _bannerMessage.value = "Already at MAX Level 20!"
+        if (currentLevel >= EconomyConfig.MAX_UPGRADE_LEVEL) {
+            _bannerMessage.value = "Already at MAX Level ${EconomyConfig.MAX_UPGRADE_LEVEL}!"
             return
         }
         val cost = GameCatalog.upgradeCost(currentLevel)
@@ -264,7 +265,7 @@ class GameViewModel(
     fun openChest() {
         val ready = gameState.value as? GameUiState.Ready ?: return
         val profile = ready.data.profile
-        if (profile.chestWinsCounter < 3L) {
+        if (profile.chestWinsCounter < EconomyConfig.CHEST_STARS_REQUIRED) {
             _bannerMessage.value = "Win Cups or drive 250m+ in Adventure to fill your Chest!"
             return
         }

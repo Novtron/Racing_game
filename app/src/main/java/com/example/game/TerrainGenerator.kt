@@ -1,5 +1,6 @@
 package com.example.game
 
+import com.example.data.EconomyConfig
 import com.example.data.GameCatalog
 import com.example.data.StageSpec
 import kotlin.math.PI
@@ -212,20 +213,20 @@ class TerrainGenerator(
             fuelIdx++
         }
 
-        val clusterSpacing = 24f
+        val clusterSpacing = EconomyConfig.COIN_CLUSTER_SPACING_METERS
         val firstCluster = floor((startX - 20f) / clusterSpacing).toInt().coerceAtLeast(0)
         var cIdx = firstCluster
         while (true) {
             val baseX = 20f + cIdx * clusterSpacing
             if (baseX > endX) break
             if (baseX >= startX) {
-                val count = 5
+                val count = EconomyConfig.COIN_CLUSTER_COUNT
                 val isHighValue = (cIdx % 4 == 3)
                 val coinValue = when {
-                    baseX > 600f && isHighValue -> 500
-                    isHighValue -> 100
-                    cIdx % 2 == 0 -> 25
-                    else -> 5
+                    baseX > EconomyConfig.COIN_MEGA_MIN_DISTANCE && isHighValue -> EconomyConfig.COIN_VALUE_MEGA
+                    isHighValue -> EconomyConfig.COIN_VALUE_GOLD
+                    cIdx % 2 == 0 -> EconomyConfig.COIN_VALUE_SILVER
+                    else -> EconomyConfig.COIN_VALUE_BRONZE
                 }
                 val isJumpArc = (cIdx % 3 == 1)
                 for (i in 0 until count) {

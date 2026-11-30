@@ -146,8 +146,8 @@ class GameRepository(
                 val profilePayload = mapOf(
                     "userId" to uid,
                     "driverName" to cleanName,
-                    "coins" to 1500L,
-                    "gems" to 25L,
+                    "coins" to EconomyConfig.STARTING_COINS,
+                    "gems" to EconomyConfig.STARTING_GEMS,
                     "trophies" to 0L,
                     "cupsWon" to 0L,
                     "totalDistanceMeters" to 0L,
@@ -285,7 +285,7 @@ class GameRepository(
                 UpgradeStat.SUSPENSION -> vehicle.suspensionLevel
                 UpgradeStat.DRIVETRAIN -> vehicle.drivetrainLevel
             }
-            require(currentLevel < 20L) { "Max level reached" }
+            require(currentLevel < EconomyConfig.MAX_UPGRADE_LEVEL) { "Max level reached" }
             val cost = GameCatalog.upgradeCost(currentLevel)
             require(profile.coins >= cost) { "Not enough coins" }
 
@@ -454,13 +454,19 @@ class GameRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            require(profile.chestWinsCounter >= 3L) { "Need 3 chest stars to open" }
+            require(profile.chestWinsCounter >= EconomyConfig.CHEST_STARS_REQUIRED) {
+                "Need ${EconomyConfig.CHEST_STARS_REQUIRED} chest stars to open"
+            }
 
-            val coinBonus = (1200L..2600L).random()
-            val gemBonus = (8L..20L).random()
-            val lockedParts = GameCatalog.tuningParts
-                .filter { it.id != GameCatalog.PART_NONE && !profile.unlockedParts.contains(it.id) }
-            val newlyUnlocked = lockedParts.randomOrNull()
+            val coinBonus = (EconomyConfig.CHEST_COIN_MIN..EconomyConfig.CHEST_COIN_MAX).random()
+            val gemBonus = (EconomyConfig.CHEST_GEM_MIN..EconomyConfig.CHEST_GEM_MAX).random()
+            val newlyUnlocked = if (kotlin.random.Random.nextFloat() < EconomyConfig.CHEST_PART_UNLOCK_CHANCE) {
+                GameCatalog.tuningParts
+                    .filter { it.id != GameCatalog.PART_NONE && !profile.unlockedParts.contains(it.id) }
+                    .randomOrNull()
+            } else {
+                null
+            }
             val updatedParts = if (newlyUnlocked != null) {
                 (profile.unlockedParts + newlyUnlocked.id).distinct().take(10)
             } else {
@@ -471,7 +477,7 @@ class GameRepository(
                 mapOf(
                     "coins" to (profile.coins + coinBonus).coerceAtMost(999999999L),
                     "gems" to (profile.gems + gemBonus).coerceAtMost(999999L),
-                    "chestWinsCounter" to (profile.chestWinsCounter - 3L).coerceAtLeast(0L),
+                    "chestWinsCounter" to (profile.chestWinsCounter - EconomyConfig.CHEST_STARS_REQUIRED).coerceAtLeast(0L),
                     "unlockedParts" to updatedParts,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
