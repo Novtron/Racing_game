@@ -57,6 +57,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.ChestReward
@@ -95,9 +98,26 @@ fun MainHubScreen(
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val hubSound = remember(context) { SoundEngine(context) }
     DisposableEffect(hubSound) {
         onDispose { hubSound.release() }
+    }
+
+    DisposableEffect(lifecycleOwner, hubSound, activeRace != null) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> hubSound.pauseMusicAndEngine()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (activeRace == null) {
+                        hubSound.resumeMusicAndEngine()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(activeRace != null, selectedTab) {

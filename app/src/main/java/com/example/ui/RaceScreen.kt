@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameData
@@ -94,6 +97,7 @@ fun RaceScreen(
     val spriteAtlas = rememberGameSpriteAtlas()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val soundEngine = remember(context) { SoundEngine(context) }
     DisposableEffect(soundEngine) {
         onDispose { soundEngine.release() }
@@ -142,6 +146,22 @@ fun RaceScreen(
         } else {
             soundEngine.resumeMusicAndEngine()
         }
+    }
+
+    DisposableEffect(lifecycleOwner, soundEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> soundEngine.pauseMusicAndEngine()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!isPaused && resultSummary == null) {
+                        soundEngine.resumeMusicAndEngine()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // 60fps VSync-locked physics & render loop

@@ -223,7 +223,10 @@ class SoundEngine(context: Context? = null) {
         playMusic(AudioCue.raceMusicForStage(stageId))
     }
 
+    private var bgmWasPlayingBeforePause = false
+
     fun pauseMusicAndEngine() {
+        bgmWasPlayingBeforePause = runCatching { bgmPlayer?.isPlaying == true }.getOrDefault(false)
         runCatching { if (bgmPlayer?.isPlaying == true) bgmPlayer?.pause() }
         runCatching { if (engineIdlePlayer?.isPlaying == true) engineIdlePlayer?.pause() }
         runCatching { if (engineAccelPlayer?.isPlaying == true) engineAccelPlayer?.pause() }
@@ -235,19 +238,27 @@ class SoundEngine(context: Context? = null) {
             bgmPlayer?.let { mp ->
                 val vol = if (muted.get()) 0f else (currentBgmCue?.baseVolume ?: 0.4f)
                 mp.setVolume(vol, vol)
-                if (!mp.isPlaying) mp.start()
+                if (!mp.isPlaying && (bgmWasPlayingBeforePause || currentBgmCue?.looping == true)) {
+                    mp.start()
+                }
             }
         }
+        bgmWasPlayingBeforePause = false
         runCatching { if (engineIdlePlayer != null && engineIdlePlayer?.isPlaying == false) engineIdlePlayer?.start() }
         runCatching { if (engineAccelPlayer != null && engineAccelPlayer?.isPlaying == false) engineAccelPlayer?.start() }
     }
 
     fun stopMusic() {
         currentBgmCue = null
+        bgmWasPlayingBeforePause = false
         runCatching { bgmPlayer?.stop() }
         runCatching { bgmPlayer?.release() }
         bgmPlayer = null
     }
+
+    private var lastEngineUpdateMs = 0L
+    private var lastIdlePitch = -1f
+    private var lastAccelPitch = -1f
 
     fun updateEngineLoop(rpmNormalized: Float, throttle: Float, active: Boolean) {
         if (released.get() || appContext == null) return
@@ -266,17 +277,24 @@ class SoundEngine(context: Context? = null) {
             return
         }
 
+        val now = nowMs()
+        if (now - lastEngineUpdateMs < 55L) return
+        lastEngineUpdateMs = now
+
         val rpm = rpmNormalized.coerceIn(0f, 1f)
         val thr = throttle.coerceIn(0f, 1f)
         val idleVol = AudioCue.SFX_ENGINE_IDLE.baseVolume * (1f - thr * 0.65f)
         val accelVol = AudioCue.SFX_ENGINE_ACCEL.baseVolume * (0.18f + thr * 0.82f) * (0.35f + rpm * 0.65f)
+        val targetIdlePitch = 0.85f + rpm * 0.45f
+        val targetAccelPitch = 0.75f + rpm * 0.85f
 
         runCatching {
             idle?.let {
                 if (!it.isPlaying) it.start()
                 it.setVolume(idleVol, idleVol)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    it.playbackParams = PlaybackParams().setPitch(0.85f + rpm * 0.45f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && kotlin.math.abs(targetIdlePitch - lastIdlePitch) >= 0.025f) {
+                    it.playbackParams = PlaybackParams().setPitch(targetIdlePitch)
+                    lastIdlePitch = targetIdlePitch
                 }
             }
         }
@@ -284,8 +302,9 @@ class SoundEngine(context: Context? = null) {
             accel?.let {
                 if (!it.isPlaying) it.start()
                 it.setVolume(accelVol, accelVol)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    it.playbackParams = PlaybackParams().setPitch(0.75f + rpm * 0.85f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && kotlin.math.abs(targetAccelPitch - lastAccelPitch) >= 0.025f) {
+                    it.playbackParams = PlaybackParams().setPitch(targetAccelPitch)
+                    lastAccelPitch = targetAccelPitch
                 }
             }
         }
@@ -299,6 +318,9 @@ class SoundEngine(context: Context? = null) {
         runCatching { engineAccelPlayer?.release() }
         engineAccelPlayer = null
         engineLoopsPrepared = false
+        lastEngineUpdateMs = 0L
+        lastIdlePitch = -1f
+        lastAccelPitch = -1f
     }
 
     private fun createLoopingPlayer(cue: AudioCue): MediaPlayer? {
