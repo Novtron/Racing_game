@@ -56,10 +56,12 @@ import com.example.ui.theme.GarageDarkBg
 import com.example.ui.theme.GarageSurface
 import com.example.ui.theme.RacingRed
 import com.example.ui.theme.TrophyGold
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Job
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (FirebaseUser) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -67,15 +69,53 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+    var activeSignInJob by remember { mutableStateOf<Job?>(null) }
 
     // Silent auto-sign-in attempt on startup
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
+            onAuthSuccess = { user ->
+                isLoading = false
+                errorMessage = null
+                onAuthSuccess(user)
+            },
             onUnauthenticated = { /* Show interactive Sign in with Google button */ },
-            scope = scope
+            scope = scope,
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            }
+        )
+    }
+
+    fun startInteractiveSignIn() {
+        if (isLoading) return
+        autoSignInJob?.cancel()
+        autoSignInJob = null
+        activeSignInJob?.cancel()
+
+        isLoading = true
+        errorMessage = null
+        activeSignInJob = onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { user ->
+                isLoading = false
+                errorMessage = null
+                onAuthSuccess(user)
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = { msg ->
+                isLoading = false
+                errorMessage = msg
+            }
         )
     }
 
@@ -159,24 +199,7 @@ fun AuthScreen(
                 SignInCard(
                     isLoading = isLoading,
                     errorMessage = errorMessage,
-                    onSignInClick = {
-                        isLoading = true
-                        errorMessage = null
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = { isLoading = false }
-                        )
-                    },
+                    onSignInClick = ::startInteractiveSignIn,
                     modifier = Modifier
                         .widthIn(min = 300.dp, max = 380.dp)
                 )
@@ -214,24 +237,7 @@ fun AuthScreen(
                 SignInCard(
                     isLoading = isLoading,
                     errorMessage = errorMessage,
-                    onSignInClick = {
-                        isLoading = true
-                        errorMessage = null
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = { isLoading = false }
-                        )
-                    },
+                    onSignInClick = ::startInteractiveSignIn,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 420.dp)

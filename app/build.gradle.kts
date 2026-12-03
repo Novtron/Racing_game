@@ -87,35 +87,52 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.I
 
 val rootDebugKeystoreFile = rootProject.layout.projectDirectory.file("debug.keystore").asFile
 val rootDebugKeystoreBase64File = rootProject.layout.projectDirectory.file("debug.keystore.base64").asFile
+val debugKeystoreBase64Env = providers.environmentVariable("DEBUG_KEYSTORE_BASE64")
+val isCiEnv = providers.environmentVariable("CI")
 val javaHomeDir = System.getProperty("java.home")
 
 val ensureDebugKeystore by tasks.registering {
   val keystoreOut = rootDebugKeystoreFile
   val base64In = rootDebugKeystoreBase64File
+  val base64EnvProvider = debugKeystoreBase64Env
+  val ciEnvProvider = isCiEnv
   val keytoolExecutable = File(javaHomeDir, "bin/keytool").absolutePath
   onlyIf { !keystoreOut.exists() }
   doLast {
     if (!keystoreOut.exists()) {
-      if (base64In.exists()) {
-        val cleaned = base64In.readText().replace("\\s+".toRegex(), "")
-        keystoreOut.writeBytes(Base64.getDecoder().decode(cleaned))
-      } else {
-        val process = ProcessBuilder(
-          keytoolExecutable,
-          "-genkeypair",
-          "-v",
-          "-keystore", keystoreOut.absolutePath,
-          "-storepass", "android",
-          "-alias", "androiddebugkey",
-          "-keypass", "android",
-          "-keyalg", "RSA",
-          "-keysize", "2048",
-          "-validity", "10000",
-          "-dname", "CN=Android Debug,O=Android,C=US"
-        ).inheritIO().start()
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
-          throw org.gradle.api.GradleException("Failed to generate debug.keystore (exit code $exitCode)")
+      val envBase64 = base64EnvProvider.orNull?.trim().orEmpty()
+      when {
+        envBase64.isNotBlank() -> {
+          val cleaned = envBase64.replace("\\s+".toRegex(), "")
+          keystoreOut.writeBytes(Base64.getDecoder().decode(cleaned))
+        }
+        base64In.exists() -> {
+          val cleaned = base64In.readText().replace("\\s+".toRegex(), "")
+          keystoreOut.writeBytes(Base64.getDecoder().decode(cleaned))
+        }
+        ciEnvProvider.orNull.equals("true", ignoreCase = true) -> {
+          throw org.gradle.api.GradleException(
+            "Stable debug keystore missing in CI! Commit debug.keystore.base64 or set the DEBUG_KEYSTORE_BASE64 GitHub Secret so APK SHA-1 matches Firebase."
+          )
+        }
+        else -> {
+          val process = ProcessBuilder(
+            keytoolExecutable,
+            "-genkeypair",
+            "-v",
+            "-keystore", keystoreOut.absolutePath,
+            "-storepass", "android",
+            "-alias", "androiddebugkey",
+            "-keypass", "android",
+            "-keyalg", "RSA",
+            "-keysize", "2048",
+            "-validity", "10000",
+            "-dname", "CN=Android Debug,O=Android,C=US"
+          ).inheritIO().start()
+          val exitCode = process.waitFor()
+          if (exitCode != 0) {
+            throw org.gradle.api.GradleException("Failed to generate debug.keystore (exit code $exitCode)")
+          }
         }
       }
     }
